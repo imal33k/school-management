@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { paginate } from '../common/pagination/pagination.util';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import {
   RequestUser,
 } from '../auth/decorator/current-user.decorator';
@@ -107,7 +109,7 @@ export class ClassesService {
     });
   }
 
-  async findAll(user: RequestUser) {
+  async findAll(user: RequestUser, query: PaginationQueryDto = new PaginationQueryDto()) {
     this.ensureSchoolStaff(user);
 
     const membership =
@@ -124,26 +126,36 @@ export class ClassesService {
       );
     }
 
-    return this.prisma.schoolClass.findMany({
-      where: {
-        schoolId: membership.schoolId,
-        ...(user.role === UserRole.TEACHER && {
-  teachers: {
-    some: {
-      teacher: {
-        userId: user.id,
-      },
-    },
-  },
-}),
-      },
-      include: {
-        academicSession: true,
-      },
-      orderBy: {
-        name: 'asc',
-      },
-    });
+    const where = {
+      schoolId: membership.schoolId,
+      ...(user.role === UserRole.TEACHER && {
+        teachers: {
+          some: {
+            teacher: {
+              userId: user.id,
+            },
+          },
+        },
+      }),
+    };
+
+    return paginate(
+      query.getPage(),
+      query.getLimit(),
+      (skip, take) =>
+        this.prisma.schoolClass.findMany({
+          where,
+          include: {
+            academicSession: true,
+          },
+          orderBy: {
+            name: 'asc',
+          },
+          skip,
+          take,
+        }),
+      () => this.prisma.schoolClass.count({ where }),
+    );
   }
 
   async findOne(

@@ -93,6 +93,8 @@ export class AttendanceController {
     return this.attendanceService.findAll(
       user,
       query.date,
+      query.page,
+      query.limit,
     );
   }
 

@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16
+    container_name: school-loadtest-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: school_loadtest
+    ports:
+      - "5433:5432" # 5433 on your machine so it doesn't clash with any local Postgres
+    volumes:
+      - loadtest_pgdata:/var/lib/postgresql/data
+
+volumes:
+  loadtest_pgdata:

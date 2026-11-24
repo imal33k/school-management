@@ -1,14 +1,15 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient,Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 @Injectable()
 export class PrismaService
-  extends PrismaClient
+  extends PrismaClient<Prisma.PrismaClientOptions, 'query'>
   implements OnModuleInit, OnModuleDestroy
 {
   constructor() {
     const connectionString = process.env.DATABASE_URL;
+
     if (!connectionString) {
       throw new Error('DATABASE_URL is not configured');
     }
@@ -24,7 +25,19 @@ export class PrismaService
 
     super({
       adapter,
+     log:
+  process.env.NODE_ENV === 'test'
+    ? [{ emit: 'event', level: 'query' }]
+    : [],
     });
+    if (process.env.NODE_ENV === 'test') {
+    this.$on('query', (event) => {
+      console.log(
+        `[DB QUERY] ${event.duration}ms | ${event.query}`,
+      );
+    });
+  }
+
   }
 
   async onModuleInit() {

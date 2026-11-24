@@ -5,7 +5,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-
+import { paginate } from '../common/pagination/pagination.util';
 import {
   AttendanceStatus,
   EnrollmentStatus,
@@ -857,6 +857,7 @@ export class AttendanceService {
   async findAll(
     user: RequestUser,
     date?: string,
+    page = 1, limit = 20,
   ) {
     this.ensureCanManageAttendance(user);
 

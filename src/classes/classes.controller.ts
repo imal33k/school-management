@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
@@ -22,6 +23,8 @@ import {
   type RequestUser,
 } from '../auth/decorator/current-user.decorator';
 import { Roles } from '../auth/decorator/roles.decorator';
+
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 
 @Controller('classes')
 export class ClassesController {
@@ -45,8 +48,9 @@ export class ClassesController {
   @Roles(UserRole.SCHOOL_ADMIN, UserRole.SUPER_ADMIN, UserRole.TEACHER)
   findAll(
     @CurrentUser() user: RequestUser,
+    @Query() query: PaginationQueryDto,
   ) {
-    return this.classesService.findAll(user);
+    return this.classesService.findAll(user, query);
   }
 
   @Get(':id')

@@ -53,7 +53,7 @@ import { EnquiriesModule } from './enquiries/enquiries.module';
     ThrottlerModule.forRoot([
       {
         ttl: 60_000,
-        limit: 120,
+        limit: process.env.NODE_ENV === 'test' ? 10000 : 120,
       },
     ]),
     JwtModule.registerAsync({
