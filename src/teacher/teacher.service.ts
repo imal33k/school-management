@@ -81,6 +81,15 @@ export class TeacherService {
     return membership;
   }
 
+  private requireSchoolId(user: RequestUser): string {
+    if (!user.schoolId) {
+      throw new NotFoundException(
+        'You are not a member of any school',
+      );
+    }
+    return user.schoolId;
+  }
+
   async create(
     user: RequestUser,
     dto: CreateTeacherDto,
@@ -336,10 +345,10 @@ export class TeacherService {
   async findAll(user: RequestUser, query: PaginationQueryDto = new PaginationQueryDto()) {
     this.ensureAdmin(user);
 
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const where: any = {
-      schoolId: membership.schoolId,
+      schoolId,
       ...(query.search
         ? {
             OR: [

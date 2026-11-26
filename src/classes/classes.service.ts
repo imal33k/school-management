@@ -49,6 +49,15 @@ export class ClassesService {
     }
   }
 
+  private requireSchoolId(user: RequestUser): string {
+    if (!user.schoolId) {
+      throw new NotFoundException(
+        'You are not a member of any school',
+      );
+    }
+    return user.schoolId;
+  }
+
   async create(
     user: RequestUser,
     dto: CreateClassDto,
@@ -112,22 +121,10 @@ export class ClassesService {
   async findAll(user: RequestUser, query: PaginationQueryDto = new PaginationQueryDto()) {
     this.ensureSchoolStaff(user);
 
-    const membership =
-      await this.prisma.schoolMembership.findFirst({
-        where: {
-          userId: user.id,
-          ...(user.schoolId ? { schoolId: user.schoolId } : {}),
-        },
-      });
-
-    if (!membership) {
-      throw new NotFoundException(
-        'You are not a member of any school',
-      );
-    }
+    const schoolId = this.requireSchoolId(user);
 
     const where = {
-      schoolId: membership.schoolId,
+      schoolId,
       ...(user.role === UserRole.TEACHER && {
         teachers: {
           some: {

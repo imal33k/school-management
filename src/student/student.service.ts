@@ -71,6 +71,15 @@ export class StudentService {
     return membership;
   }
 
+  private requireSchoolId(user: RequestUser): string {
+    if (!user.schoolId) {
+      throw new NotFoundException(
+        'You are not a member of any school',
+      );
+    }
+    return user.schoolId;
+  }
+
   private async getTeacherClassIds(user: RequestUser, schoolId: string) {
     const teacher = await this.prisma.teacher.findFirst({
       where: {
@@ -184,15 +193,14 @@ export class StudentService {
   async findAll(user: RequestUser, query: PaginationQueryDto = new PaginationQueryDto()) {
     this.ensureSchoolStaff(user);
 
-    const membership =
-      await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const teacherClassIds =
       user.role === UserRole.TEACHER
-        ? await this.getTeacherClassIds(user, membership.schoolId)
+        ? await this.getTeacherClassIds(user, schoolId)
         : undefined;
     const where: any = {
-      schoolId: membership.schoolId,
+      schoolId,
       ...(query.search
         ? {
             OR: [

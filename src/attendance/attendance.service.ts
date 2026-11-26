@@ -47,6 +47,15 @@ export class AttendanceService {
     return membership.schoolId;
   }
 
+  private requireSchoolId(user: RequestUser): string {
+    if (!user.schoolId) {
+      throw new ForbiddenException(
+        'You are not a member of any school',
+      );
+    }
+    return user.schoolId;
+  }
+
   private ensureCanManageAttendance(user: RequestUser) {
     const allowedRoles: UserRole[] = [
       UserRole.SUPER_ADMIN,
@@ -862,7 +871,7 @@ export class AttendanceService {
     this.ensureCanManageAttendance(user);
 
     const schoolId =
-      await this.getSchoolId(user);
+      this.requireSchoolId(user);
 
     let normalizedDate: Date | undefined;
 

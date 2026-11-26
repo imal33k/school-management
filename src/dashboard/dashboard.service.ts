@@ -15,16 +15,16 @@ export class DashboardService {
     private readonly prisma: PrismaService,
   ) {}
 
+  private requireSchoolId(user: RequestUser): string {
+    if (!user.schoolId) {
+      throw new ForbiddenException('You do not belong to a school');
+    }
+    return user.schoolId;
+  }
+
 
   async getAggregates(user: RequestUser, query: DashboardAggregateQueryDto) {
-    const membership = await this.prisma.schoolMembership.findFirst({
-      where: {
-        userId: user.id,
-        ...(user.schoolId ? { schoolId: user.schoolId } : {}),
-      },
-    });
-    if (!membership) throw new ForbiddenException('You do not belong to a school');
-    const schoolId = membership.schoolId;
+    const schoolId = this.requireSchoolId(user);
 
     const isFinanceStaff =
       user.role === UserRole.SCHOOL_ADMIN ||
@@ -178,20 +178,22 @@ export class DashboardService {
           : {}),
     };
     const classes = await this.prisma.schoolClass.findMany({ where: classWhere, select: { id: true, name: true } });
-    const exams = await this.prisma.examination.findMany({
-      where: { classId: { in: classes.map((c) => c.id) } },
-      select: { id: true, classId: true },
-    });
+    const [exams, attendanceGroups] = await Promise.all([
+      this.prisma.examination.findMany({
+        where: { classId: { in: classes.map((c) => c.id) } },
+        select: { id: true, classId: true },
+      }),
+      this.prisma.attendance.groupBy({
+        by: ['classId', 'status'],
+        where: { classId: { in: classes.map((c) => c.id) } },
+      }),
+    ]);
     const examToClass = new Map(exams.map((e) => [e.id, e.classId]));
     const resultGroups = await this.prisma.result.groupBy({
       by: ['examinationId'],
       where: { examinationId: { in: exams.map((e) => e.id) } },
       _sum: { totalScore: true },
       _count: { id: true },
-    });
-    const attendanceGroups = await this.prisma.attendance.groupBy({
-      by: ['classId', 'status'],
-      where: { classId: { in: classes.map((c) => c.id) } },
     });
     const output = classes.map((cls) => {
       const classExamIds = exams.filter((e) => e.classId === cls.id).map((e) => e.id);
