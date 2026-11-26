@@ -20,6 +20,7 @@ import { AssignTeacherSubjectDto } from './dto/assign-teacher-subject.dto';
 import * as bcrypt from 'bcrypt';
 import { PlanLimitService } from '../plans/plan-limit.service';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { paginate } from '../common/pagination/pagination.util';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { EmailService } from '../common/email.service';
 import { randomBytes } from 'crypto';
@@ -353,46 +354,38 @@ export class TeacherService {
 
     const page = query.getPage();
     const limit = query.getLimit();
-    const result = await this.prisma.teacher.findMany({
-      where,
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            role: true,
-            status: true,
-          },
-        },
-        classAssignments: {
+    return paginate(
+      page,
+      limit,
+      (skip, take) =>
+        this.prisma.teacher.findMany({
+          where,
           include: {
-            class: true,
+            user: {
+              select: {
+                id: true,
+                email: true,
+                role: true,
+                status: true,
+              },
+            },
+            classAssignments: {
+              include: {
+                class: true,
+              },
+            },
+            subjectAssignments: {
+              include: {
+                subject: true,
+              },
+            },
           },
-        },
-        subjectAssignments: {
-          include: {
-            subject: true,
-          },
-        },
-      },
-      orderBy: { lastName: 'asc' },
-      ...(query.paginated ? { skip: (page - 1) * limit, take: limit } : {}),
-    });
-
-    if (!query.paginated) {
-      return result;
-    }
-
-    const total = await this.prisma.teacher.count({ where });
-    return {
-      data: result,
-      meta: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+          orderBy: { lastName: 'asc' },
+          skip,
+          take,
+        }),
+      () => this.prisma.teacher.count({ where }),
+    );
   }
 
   async findMe(user: RequestUser) {

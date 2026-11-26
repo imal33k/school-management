@@ -871,26 +871,36 @@ export class AttendanceService {
         this.normalizeDate(date);
     }
 
-    return this.prisma.attendance.findMany({
-      where: {
-        class: {
-          schoolId,
-        },
-        ...(normalizedDate
-          ? {
-              date: normalizedDate,
-            }
-          : {}),
+    const where: Prisma.AttendanceWhereInput = {
+      class: {
+        schoolId,
       },
-      include: {
-        student: true,
-        class: true,
-        teacher: true,
-      },
-      orderBy: {
-        date: 'desc',
-      },
-    });
+      ...(normalizedDate
+        ? {
+            date: normalizedDate,
+          }
+        : {}),
+    };
+
+    return paginate(
+      page,
+      limit,
+      (skip, take) =>
+        this.prisma.attendance.findMany({
+          where,
+          include: {
+            student: true,
+            class: true,
+            teacher: true,
+          },
+          orderBy: {
+            date: 'desc',
+          },
+          skip,
+          take,
+        }),
+      () => this.prisma.attendance.count({ where }),
+    );
   }
 
   async findByClass(

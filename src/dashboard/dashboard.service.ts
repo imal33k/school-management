@@ -127,25 +127,30 @@ export class DashboardService {
         where: { id: { in: selfStudentIds }, schoolId },
         select: { id: true, firstName: true, lastName: true },
       });
-      const aggregates = await Promise.all(
-        students.map(async (student) => {
-          const [results, attendance] = await Promise.all([
-            this.prisma.result.aggregate({
-              where: {
-                studentId: student.id,
-                examination: { status: 'PUBLISHED' },
-              },
-              _avg: { totalScore: true },
-              _count: { id: true },
-            }),
-            this.prisma.attendance.groupBy({
-              by: ['status'],
-              where: { studentId: student.id },
-            }),
-          ]);
-          return { studentId: student.id, results, attendance };
-        }),
-      );
+      const resultGroups = await this.prisma.result.groupBy({
+        by: ['studentId'],
+        where: {
+          studentId: { in: selfStudentIds },
+          examination: { status: 'PUBLISHED' },
+        },
+        _avg: { totalScore: true },
+        _count: { id: true },
+      });
+      const attendanceGroups = await this.prisma.attendance.groupBy({
+        by: ['studentId', 'status'],
+        where: { studentId: { in: selfStudentIds } },
+      });
+      const aggregates = students.map((student) => {
+        const resultGroup = resultGroups.find((g) => g.studentId === student.id);
+        const results = {
+          _avg: { totalScore: resultGroup?._avg.totalScore ?? null },
+          _count: { id: resultGroup?._count.id ?? 0 },
+        };
+        const attendance = attendanceGroups
+          .filter((g) => g.studentId === student.id)
+          .map(({ studentId, ...rest }) => rest);
+        return { studentId: student.id, results, attendance };
+      });
       return {
         scope: user.role === UserRole.PARENT ? 'family' : 'student',
         students: aggregates,
@@ -173,13 +178,35 @@ export class DashboardService {
           : {}),
     };
     const classes = await this.prisma.schoolClass.findMany({ where: classWhere, select: { id: true, name: true } });
-    const output = await Promise.all(classes.map(async cls => {
-      const [results, attendance] = await Promise.all([
-        this.prisma.result.aggregate({ where: { examination: { classId: cls.id } }, _avg: { totalScore: true }, _count: { id: true } }),
-        this.prisma.attendance.groupBy({ by: ['status'], where: { classId: cls.id } }),
-      ]);
+    const exams = await this.prisma.examination.findMany({
+      where: { classId: { in: classes.map((c) => c.id) } },
+      select: { id: true, classId: true },
+    });
+    const examToClass = new Map(exams.map((e) => [e.id, e.classId]));
+    const resultGroups = await this.prisma.result.groupBy({
+      by: ['examinationId'],
+      where: { examinationId: { in: exams.map((e) => e.id) } },
+      _sum: { totalScore: true },
+      _count: { id: true },
+    });
+    const attendanceGroups = await this.prisma.attendance.groupBy({
+      by: ['classId', 'status'],
+      where: { classId: { in: classes.map((c) => c.id) } },
+    });
+    const output = classes.map((cls) => {
+      const classExamIds = exams.filter((e) => e.classId === cls.id).map((e) => e.id);
+      const classResults = resultGroups.filter((g) => classExamIds.includes(g.examinationId));
+      const totalCount = classResults.reduce((sum, g) => sum + g._count.id, 0);
+      const totalScore = classResults.reduce((sum, g) => sum + (g._sum.totalScore ?? 0), 0);
+      const results = {
+        _avg: { totalScore: totalCount ? totalScore / totalCount : null },
+        _count: { id: totalCount },
+      };
+      const attendance = attendanceGroups
+        .filter((g) => g.classId === cls.id)
+        .map(({ classId, ...rest }) => rest);
       return { classId: cls.id, className: cls.name, results, attendance };
-    }));
+    });
     return { scope: query.classId ? 'class' : 'school', classes: output };
   }
 

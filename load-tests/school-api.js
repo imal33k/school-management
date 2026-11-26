@@ -58,9 +58,9 @@ export default function (data) {
     '/dashboard',
     '/dashboard/aggregates',
     '/students?page=1&limit=20',
-    '/teachers',
-    '/classes',
-    '/attendance',
+    '/teachers?page=1&limit=20',
+    '/classes?page=1&limit=20',
+    '/attendance?page=1&limit=20',
   ];
 
   const responses = http.batch(

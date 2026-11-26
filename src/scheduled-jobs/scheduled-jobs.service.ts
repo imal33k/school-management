@@ -24,6 +24,19 @@ import { SubscriptionLifecycleService } from '../subscriptions/subscription-life
 const LAGOS_TIME_ZONE = 'Africa/Lagos';
 const SENT_MESSAGE_RETENTION_DAYS = 90;
 
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'P1001',
+  'P1002',
+  'P1008',
+  'P1017',
+  'P2024',
+]);
+
 @Injectable()
 export class ScheduledJobsService {
   private readonly logger = new Logger(ScheduledJobsService.name);
@@ -316,8 +329,18 @@ export class ScheduledJobsService {
       const result = await work();
       this.logger.log(`${name} completed: ${JSON.stringify(result)}`);
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : undefined;
+      if (code && CONNECTION_ERROR_CODES.has(code)) {
+        this.logger.warn(
+          `${name} skipped: database unreachable [${code}]. Check that PostgreSQL is running and DATABASE_URL is correct.`,
+        );
+        return;
+      }
       this.logger.error(
-        `${name} failed: ${error instanceof Error ? error.message : String(error)}`,
+        `${name} failed${code ? ` [${code}]` : ''}: ${error instanceof Error ? error.message : String(error)}`,
         error instanceof Error ? error.stack : undefined,
       );
     }

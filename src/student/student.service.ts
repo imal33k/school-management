@@ -21,6 +21,7 @@ import { CreateStudentDto } from './dto/create-student.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
 import { PlanLimitService } from '../plans/plan-limit.service';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { paginate } from '../common/pagination/pagination.util';
 
 @Injectable()
 export class StudentService {
@@ -214,34 +215,59 @@ export class StudentService {
         : {}),
     };
     const page = query.getPage(); const limit = query.getLimit();
-    const result = await this.prisma.student.findMany({ where,
-      include: {
-        guardians: {
+    return paginate(
+      page,
+      limit,
+      (skip, take) =>
+        this.prisma.student.findMany({ where,
           include: {
-            parent: true,
-          },
-        },
-        enrollments: {
-          ...(teacherClassIds
-            ? {
-                where: {
-                  classId: { in: teacherClassIds },
-                  status: 'ACTIVE',
+            guardians: {
+              include: {
+                parent: {
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    email: true,
+                    phone: true,
+                  },
                 },
-              }
-            : {}),
-          include: {
-            class: true,
-            academicSession: true,
+              },
+            },
+            enrollments: {
+              ...(teacherClassIds
+                ? {
+                    where: {
+                      classId: { in: teacherClassIds },
+                      status: 'ACTIVE',
+                    },
+                  }
+                : {}),
+              include: {
+                class: {
+                  select: {
+                    id: true,
+                    name: true,
+                    level: true,
+                  },
+                },
+                academicSession: {
+                  select: {
+                    id: true,
+                    name: true,
+                    startDate: true,
+                    endDate: true,
+                  },
+                },
+              },
+            },
           },
-        },
-      },
-      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
-      ...(query.paginated ? { skip: (page - 1) * limit, take: limit } : {}),
-    });
-    if (!query.paginated) return result;
-    const total = await this.prisma.student.count({ where });
-    return { data: result, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+          skip,
+          take,
+        }),
+      () => this.prisma.student.count({ where }),
+    );
   }
 
   async findByClass(user: RequestUser, classId: string) {
