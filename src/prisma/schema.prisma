@@ -15,41 +15,41 @@ model School {
   address                          String?
   website                          String?
   logoUrl                          String?
-  paystackSubaccountCode           String?
-  paystackSubaccountSetupStartedAt DateTime?
   status                           SchoolStatus          @default(ACTIVE)
   createdAt                        DateTime              @default(now())
   updatedAt                        DateTime              @updatedAt
+  paystackSubaccountCode           String?
+  paystackSubaccountSetupStartedAt DateTime?
+  timezone                         String                @default("Africa/Lagos")
+  currency                         String                @default("NGN")
+  messageChannels                  MessageChannel[]      @default([EMAIL])
+  motto                            String?
+  principalName                    String?
   academicSessions                 AcademicSession[]
   announcements                    Announcement[]
+  assessmentComponents             AssessmentComponent[]
   auditLogs                        AuditLog[]
+  classLevels                      ClassLevel[]
+  documents                        Document[]
   examinations                     Examination[]
   feeStructures                    FeeStructure[]
+  gradeScales                      GradeScale[]
   invoices                         Invoice[]
+  messageDeliveries                MessageDelivery[]
   notifications                    Notification[]
   parents                          Parent[]
+  promotions                       Promotion[]
+  refunds                          Refund[]
+  reportCards                      ReportCard[]
   classes                          SchoolClass[]
+  invitations                      SchoolInvitation[]
   memberships                      SchoolMembership[]
   students                         Student[]
+  studentDiscounts                 StudentDiscount[]
   subjects                         Subject[]
   subscription                     Subscription?
   subscriptionPayments             SubscriptionPayment[]
   teachers                         Teacher[]
-  invitations                      SchoolInvitation[]
-  gradeScales                      GradeScale[]
-  assessmentComponents             AssessmentComponent[]
-  reportCards                      ReportCard[]
-  timezone                         String                @default("Africa/Lagos")
-  currency                         String                @default("NGN")
-  principalName                    String?
-  motto                            String?
-  messageChannels                  MessageChannel[]      @default([EMAIL])
-  classLevels                      ClassLevel[]
-  studentDiscounts                 StudentDiscount[]
-  documents                        Document[]
-  promotions                       Promotion[]
-  refunds                          Refund[]
-  messageDeliveries                MessageDelivery[]
 }
 
 model User {
@@ -60,23 +60,23 @@ model User {
   phone                   String?
   role                    UserRole
   status                  UserStatus               @default(ACTIVE)
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  password                String
   mustChangePassword      Boolean                  @default(false)
   emailVerifiedAt         DateTime?
   failedLoginAttempts     Int                      @default(0)
   lockedUntil             DateTime?
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
-  password                String
   auditLogs               AuditLog[]               @relation("AuditActor")
+  emailVerificationTokens EmailVerificationToken[]
   notifications           NotificationRecipient[]
   parentProfile           Parent?
+  passwordResetTokens     PasswordResetToken[]
+  refreshTokens           RefreshToken[]
+  sentSchoolInvitations   SchoolInvitation[]       @relation("SchoolInvitationCreator")
   memberships             SchoolMembership[]
   studentProfile          Student?
   teacherProfile          Teacher?
-  passwordResetTokens     PasswordResetToken[]
-  emailVerificationTokens EmailVerificationToken[]
-  refreshTokens           RefreshToken[]
-  sentSchoolInvitations   SchoolInvitation[]       @relation("SchoolInvitationCreator")
 }
 
 model PasswordResetToken {
@@ -95,13 +95,13 @@ model PasswordResetToken {
 model RefreshToken {
   id           String    @id @default(uuid())
   userId       String
-  familyId     String
   tokenHash    String    @unique
   expiresAt    DateTime
   revokedAt    DateTime?
   replacedById String?
   createdAt    DateTime  @default(now())
   lastUsedAt   DateTime?
+  familyId     String
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
@@ -135,8 +135,8 @@ model SchoolInvitation {
   expiresAt       DateTime
   acceptedAt      DateTime?
   createdAt       DateTime  @default(now())
-  school          School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   createdBy       User      @relation("SchoolInvitationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  school          School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   @@index([schoolId, email])
   @@index([expiresAt])
@@ -175,18 +175,18 @@ model Student {
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
   attendance      Attendance[]
+  documents       Document[]
   enrollments     Enrollment[]
   invoices        Invoice[]
   payments        Payment[]
+  promotions      Promotion[]
+  reportCards     ReportCard[]
   results         Result[]
   school          School            @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   user            User?             @relation(fields: [userId], references: [id])
+  discounts       StudentDiscount[]
   guardians       StudentGuardian[]
 
-  reportCards      ReportCard[]
-  discounts        StudentDiscount[]
-  documents        Document[]
-  promotions       Promotion[]
   @@unique([schoolId, admissionNumber])
   @@index([schoolId])
   @@index([lastName])
@@ -269,20 +269,20 @@ model AcademicSession {
 }
 
 model Term {
-  id                String          @id @default(uuid())
+  id                String            @id @default(uuid())
   academicSessionId String
   name              String
   type              TermType
   startDate         DateTime
   endDate           DateTime
-  isActive          Boolean         @default(false)
+  isActive          Boolean           @default(false)
   examinations      Examination[]
   feeStructures     FeeStructure[]
   invoices          Invoice[]
   results           Result[]
-  academicSession   AcademicSession @relation(fields: [academicSessionId], references: [id], onDelete: Cascade)
+  studentDiscounts  StudentDiscount[]
+  academicSession   AcademicSession   @relation(fields: [academicSessionId], references: [id], onDelete: Cascade)
 
-  studentDiscounts StudentDiscount[]
   @@unique([academicSessionId, type])
 }
 
@@ -295,19 +295,19 @@ model SchoolClass {
   capacity          Int?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
+  levelId           String?
   announcements     Announcement[]
   attendance        Attendance[]
   subjects          ClassSubject[]
   teachers          ClassTeacher[]
   enrollments       Enrollment[]
   examinations      Examination[]
+  feeStructures     FeeStructure[]
   academicSession   AcademicSession  @relation(fields: [academicSessionId], references: [id], onDelete: Cascade)
+  classLevel        ClassLevel?      @relation(fields: [levelId], references: [id])
   school            School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   timetableEntries  TimetableEntry[]
 
-  levelId           String?
-  classLevel        ClassLevel?      @relation(fields: [levelId], references: [id], onDelete: SetNull)
-  feeStructures     FeeStructure[]
   @@unique([schoolId, academicSessionId, name])
   @@index([schoolId])
 }
@@ -397,25 +397,25 @@ model Attendance {
 }
 
 model Examination {
-  id        String               @id @default(uuid())
-  schoolId  String
-  sessionId String
-  termId    String
-  classId   String
-  name      String
-  status    ExaminationStatus    @default(DRAFT)
-  startDate DateTime?
-  endDate   DateTime?
-  createdAt DateTime             @default(now())
-  updatedAt DateTime             @updatedAt
-  class     SchoolClass          @relation(fields: [classId], references: [id], onDelete: Cascade)
-  school    School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  session   AcademicSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  term      Term                 @relation(fields: [termId], references: [id], onDelete: Cascade)
-  subjects  ExaminationSubject[]
-  results   Result[]
-
+  id          String               @id @default(uuid())
+  schoolId    String
+  sessionId   String
+  termId      String
+  classId     String
+  name        String
+  status      ExaminationStatus    @default(DRAFT)
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  class       SchoolClass          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  school      School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session     AcademicSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  term        Term                 @relation(fields: [termId], references: [id], onDelete: Cascade)
+  subjects    ExaminationSubject[]
   reportCards ReportCard[]
+  results     Result[]
+
   @@index([schoolId])
   @@index([classId])
 }
@@ -458,48 +458,48 @@ model Result {
 }
 
 model FeeStructure {
-  id          String    @id @default(uuid())
+  id          String            @id @default(uuid())
   schoolId    String
   termId      String
   name        String
-  amount      Decimal   @db.Decimal(12, 2)
+  amount      Decimal           @db.Decimal(12, 2)
   description String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  school      School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  term        Term      @relation(fields: [termId], references: [id], onDelete: Cascade)
-  invoices    Invoice[]
-
-  levelId     String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   classId     String?
-  level       ClassLevel?      @relation(fields: [levelId], references: [id], onDelete: Restrict)
-  class       SchoolClass?     @relation(fields: [classId], references: [id], onDelete: Restrict)
+  levelId     String?
+  class       SchoolClass?      @relation(fields: [classId], references: [id], onDelete: Restrict)
+  level       ClassLevel?       @relation(fields: [levelId], references: [id], onDelete: Restrict)
+  school      School            @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  term        Term              @relation(fields: [termId], references: [id], onDelete: Cascade)
+  invoices    Invoice[]
   discounts   StudentDiscount[]
+
   @@index([schoolId])
 }
 
 model Invoice {
-  id             String        @id @default(uuid())
+  id             String               @id @default(uuid())
   schoolId       String
   studentId      String
   feeStructureId String?
   termId         String
   invoiceNumber  String
-  amount         Decimal       @db.Decimal(12, 2)
-  amountPaid     Decimal       @default(0) @db.Decimal(12, 2)
-  status         InvoiceStatus @default(UNPAID)
+  amount         Decimal              @db.Decimal(12, 2)
+  amountPaid     Decimal              @default(0) @db.Decimal(12, 2)
+  status         InvoiceStatus        @default(UNPAID)
   dueDate        DateTime?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  feeStructure   FeeStructure? @relation(fields: [feeStructureId], references: [id])
-  school         School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student        Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  term           Term          @relation(fields: [termId], references: [id], onDelete: Cascade)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  discountAmount Decimal              @default(0) @db.Decimal(14, 2)
+  discountNote   String?
+  feeStructure   FeeStructure?        @relation(fields: [feeStructureId], references: [id])
+  school         School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student        Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  term           Term                 @relation(fields: [termId], references: [id], onDelete: Cascade)
+  installments   InvoiceInstallment[]
   payments       Payment[]
 
-  discountAmount Decimal @default(0) @db.Decimal(14, 2)
-  discountNote   String?
-  installments   InvoiceInstallment[]
   @@unique([schoolId, invoiceNumber])
   @@index([studentId])
   @@index([schoolId])
@@ -520,8 +520,8 @@ model Payment {
   updatedAt DateTime      @updatedAt
   invoice   Invoice?      @relation(fields: [invoiceId], references: [id])
   student   Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
   refunds   Refund[]
+
   @@index([schoolId])
   @@index([studentId])
 }
@@ -585,8 +585,8 @@ model Notification {
   title      String
   message    String
   type       NotificationType
-  eventKey   String?                 @unique
   createdAt  DateTime                @default(now())
+  eventKey   String?                 @unique
   school     School                  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   recipients NotificationRecipient[]
 
@@ -655,6 +655,247 @@ model AuditLog {
 
   @@index([schoolId])
   @@index([userId])
+  @@index([createdAt])
+}
+
+model GradeScale {
+  id        String      @id @default(uuid())
+  schoolId  String
+  name      String
+  isDefault Boolean     @default(false)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  bands     GradeBand[]
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model GradeBand {
+  id           String     @id @default(uuid())
+  gradeScaleId String
+  grade        String
+  minScore     Float
+  remark       String?
+  points       Float?
+  gradeScale   GradeScale @relation(fields: [gradeScaleId], references: [id], onDelete: Cascade)
+
+  @@unique([gradeScaleId, grade])
+  @@unique([gradeScaleId, minScore])
+  @@index([gradeScaleId])
+}
+
+model AssessmentComponent {
+  id        String                 @id @default(uuid())
+  schoolId  String
+  name      String
+  maxScore  Float
+  sortOrder Int                    @default(0)
+  isExam    Boolean                @default(false)
+  isActive  Boolean                @default(true)
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+  school    School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  scores    ResultComponentScore[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model ResultComponentScore {
+  id          String              @id @default(uuid())
+  resultId    String
+  componentId String
+  score       Float
+  component   AssessmentComponent @relation(fields: [componentId], references: [id])
+  result      Result              @relation(fields: [resultId], references: [id], onDelete: Cascade)
+
+  @@unique([resultId, componentId])
+  @@index([componentId])
+}
+
+model ReportCard {
+  id              String           @id @default(uuid())
+  schoolId        String
+  studentId       String
+  examinationId   String
+  totalScore      Float            @default(0)
+  average         Float            @default(0)
+  position        Int?
+  classSize       Int              @default(0)
+  subjectCount    Int              @default(0)
+  teacherRemark   String?
+  principalRemark String?
+  status          ReportCardStatus @default(DRAFT)
+  generatedAt     DateTime         @default(now())
+  publishedAt     DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  examination     Examination      @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  school          School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student         Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, examinationId])
+  @@index([schoolId])
+  @@index([examinationId])
+}
+
+model ClassLevel {
+  id             String         @id @default(uuid())
+  schoolId       String
+  name           String
+  sortOrder      Int            @default(0)
+  nextLevelId    String?
+  isFinal        Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  nextLevel      ClassLevel?    @relation("LevelProgression", fields: [nextLevelId], references: [id])
+  previousLevels ClassLevel[]   @relation("LevelProgression")
+  school         School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  feeStructures  FeeStructure[]
+  classes        SchoolClass[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model StudentDiscount {
+  id             String        @id @default(uuid())
+  schoolId       String
+  studentId      String
+  name           String
+  type           DiscountType
+  value          Float
+  feeStructureId String?
+  termId         String?
+  reason         String?
+  isActive       Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  feeStructure   FeeStructure? @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
+  school         School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student        Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  term           Term?         @relation(fields: [termId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+  @@index([studentId])
+}
+
+model InvoiceInstallment {
+  id        String   @id @default(uuid())
+  invoiceId String
+  number    Int
+  dueDate   DateTime
+  amount    Decimal  @db.Decimal(14, 2)
+  createdAt DateTime @default(now())
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([invoiceId, number])
+  @@index([invoiceId])
+}
+
+model Refund {
+  id                String       @id @default(uuid())
+  schoolId          String
+  paymentId         String
+  amount            Decimal      @db.Decimal(14, 2)
+  reason            String
+  status            RefundStatus @default(PROCESSING)
+  providerReference String?
+  failureReason     String?
+  createdById       String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  payment           Payment      @relation(fields: [paymentId], references: [id])
+  school            School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+  @@index([paymentId])
+}
+
+model Promotion {
+  id            String          @id @default(uuid())
+  schoolId      String
+  studentId     String
+  action        PromotionAction
+  fromClassName String?
+  toClassName   String?
+  fromClassId   String?
+  toClassId     String?
+  fromSessionId String?
+  toSessionId   String?
+  note          String?
+  performedById String
+  createdAt     DateTime        @default(now())
+  school        School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student       Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+  @@index([studentId])
+}
+
+model Document {
+  id           String       @id @default(uuid())
+  schoolId     String
+  studentId    String
+  kind         DocumentKind @default(OTHER)
+  name         String
+  originalName String
+  mimeType     String
+  size         Int
+  storageKey   String       @unique
+  uploadedById String
+  createdAt    DateTime     @default(now())
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+  @@index([studentId])
+}
+
+model MessageDelivery {
+  id            String         @id @default(uuid())
+  schoolId      String
+  userId        String?
+  channel       MessageChannel
+  to            String
+  subject       String?
+  body          String
+  event         String
+  dedupeKey     String?
+  status        MessageStatus  @default(PENDING)
+  attempts      Int            @default(0)
+  lastError     String?
+  nextAttemptAt DateTime       @default(now())
+  claimedAt     DateTime?
+  sentAt        DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  school        School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([channel, dedupeKey])
+  @@index([status, nextAttemptAt])
+  @@index([status, claimedAt])
+  @@index([schoolId])
+}
+
+/// Public "Contact us" / "Book a demo" submissions from the marketing site.
+model Enquiry {
+  id         String        @id @default(uuid())
+  type       EnquiryType   @default(CONTACT)
+  name       String
+  email      String
+  schoolName String?
+  message    String
+  status     EnquiryStatus @default(NEW)
+  ipAddress  String?
+  userAgent  String?
+  notifiedAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([status])
   @@index([createdAt])
 }
 
@@ -784,102 +1025,10 @@ enum DayOfWeek {
   SUNDAY
 }
 
-model GradeScale {
-  id        String   @id @default(uuid())
-  schoolId  String
-  name      String
-  isDefault Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  school School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  bands  GradeBand[]
-
-  @@unique([schoolId, name])
-  @@index([schoolId])
-}
-
-model GradeBand {
-  id           String  @id @default(uuid())
-  gradeScaleId String
-  grade        String
-  minScore     Float
-  remark       String?
-  points       Float?
-
-  gradeScale GradeScale @relation(fields: [gradeScaleId], references: [id], onDelete: Cascade)
-
-  @@unique([gradeScaleId, grade])
-  @@unique([gradeScaleId, minScore])
-  @@index([gradeScaleId])
-}
-
-model AssessmentComponent {
-  id        String   @id @default(uuid())
-  schoolId  String
-  name      String
-  maxScore  Float
-  sortOrder Int      @default(0)
-  isExam    Boolean  @default(false)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  school School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  scores ResultComponentScore[]
-
-  @@unique([schoolId, name])
-  @@index([schoolId])
-}
-
-model ResultComponentScore {
-  id          String @id @default(uuid())
-  resultId    String
-  componentId String
-  score       Float
-
-  result    Result              @relation(fields: [resultId], references: [id], onDelete: Cascade)
-  component AssessmentComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
-
-  @@unique([resultId, componentId])
-  @@index([componentId])
-}
-
 enum ReportCardStatus {
   DRAFT
   PUBLISHED
 }
-
-model ReportCard {
-  id              String           @id @default(uuid())
-  schoolId        String
-  studentId       String
-  examinationId   String
-  totalScore      Float            @default(0)
-  average         Float            @default(0)
-  position        Int?
-  classSize       Int              @default(0)
-  subjectCount    Int              @default(0)
-  teacherRemark   String?
-  principalRemark String?
-  status          ReportCardStatus @default(DRAFT)
-  generatedAt     DateTime         @default(now())
-  publishedAt     DateTime?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-
-  school      School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student     Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  examination Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
-
-  @@unique([studentId, examinationId])
-  @@index([schoolId])
-  @@index([examinationId])
-}
-
-// ============================================================
-// Fees, student lifecycle, documents, messaging
-// ============================================================
 
 enum PromotionAction {
   PROMOTED
@@ -922,157 +1071,6 @@ enum DocumentKind {
   OTHER
 }
 
-// JSS 1, JSS 2, SS 3 ... in order, with what comes next
-model ClassLevel {
-  id          String   @id @default(uuid())
-  schoolId    String
-  name        String
-  sortOrder   Int      @default(0)
-  nextLevelId String?
-  isFinal     Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  school         School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  nextLevel      ClassLevel?    @relation("LevelProgression", fields: [nextLevelId], references: [id], onDelete: SetNull)
-  previousLevels ClassLevel[]   @relation("LevelProgression")
-  classes        SchoolClass[]
-  feeStructures  FeeStructure[]
-
-  @@unique([schoolId, name])
-  @@index([schoolId])
-}
-
-// A scholarship / sibling discount / staff-child discount for one student
-model StudentDiscount {
-  id             String       @id @default(uuid())
-  schoolId       String
-  studentId      String
-  name           String
-  type           DiscountType
-  value          Float
-  feeStructureId String?
-  termId         String?
-  reason         String?
-  isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-
-  school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student      Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  feeStructure FeeStructure? @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
-  term         Term?         @relation(fields: [termId], references: [id], onDelete: Cascade)
-
-  @@index([schoolId])
-  @@index([studentId])
-}
-
-// One dated slice of an invoice's payment plan
-model InvoiceInstallment {
-  id        String   @id @default(uuid())
-  invoiceId String
-  number    Int
-  dueDate   DateTime
-  amount    Decimal  @db.Decimal(14, 2)
-  createdAt DateTime @default(now())
-
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-
-  @@unique([invoiceId, number])
-  @@index([invoiceId])
-}
-
-model Refund {
-  id                String       @id @default(uuid())
-  schoolId          String
-  paymentId         String
-  amount            Decimal      @db.Decimal(14, 2)
-  reason            String
-  status            RefundStatus @default(PROCESSING)
-  providerReference String?
-  failureReason     String?
-  createdById       String
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-
-  school  School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-
-  @@index([schoolId])
-  @@index([paymentId])
-}
-
-// History of what happened to a student: promoted, repeated, graduated, left...
-model Promotion {
-  id            String          @id @default(uuid())
-  schoolId      String
-  studentId     String
-  action        PromotionAction
-  fromClassName String?
-  toClassName   String?
-  fromClassId   String?
-  toClassId     String?
-  fromSessionId String?
-  toSessionId   String?
-  note          String?
-  performedById String
-  createdAt     DateTime        @default(now())
-
-  school  School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  @@index([schoolId])
-  @@index([studentId])
-}
-
-model Document {
-  id            String       @id @default(uuid())
-  schoolId      String
-  studentId     String
-  kind          DocumentKind @default(OTHER)
-  name          String
-  originalName  String
-  mimeType      String
-  size          Int
-  storageKey    String       @unique
-  uploadedById  String
-  createdAt     DateTime     @default(now())
-
-  school  School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  @@index([schoolId])
-  @@index([studentId])
-}
-
-// Every SMS / email / WhatsApp message waiting to go out, or already sent
-model MessageDelivery {
-  id            String         @id @default(uuid())
-  schoolId      String
-  userId        String?
-  channel       MessageChannel
-  to            String
-  subject       String?
-  body          String
-  event         String
-  dedupeKey     String?
-  status        MessageStatus  @default(PENDING)
-  attempts      Int            @default(0)
-  lastError     String?
-  nextAttemptAt DateTime       @default(now())
-  claimedAt     DateTime?
-  sentAt        DateTime?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-
-  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-
-  @@unique([channel, dedupeKey])
-  @@index([status, nextAttemptAt])
-  @@index([status, claimedAt])
-  @@index([schoolId])
-}
-
 enum EnquiryType {
   CONTACT
   DEMO
@@ -1082,23 +1080,4 @@ enum EnquiryStatus {
   NEW
   CONTACTED
   CLOSED
-}
-
-/// Public "Contact us" / "Book a demo" submissions from the marketing site.
-model Enquiry {
-  id           String        @id @default(uuid())
-  type         EnquiryType   @default(CONTACT)
-  name         String
-  email        String
-  schoolName   String?
-  message      String
-  status       EnquiryStatus @default(NEW)
-  ipAddress    String?
-  userAgent    String?
-  notifiedAt   DateTime?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-
-  @@index([status])
-  @@index([createdAt])
 }

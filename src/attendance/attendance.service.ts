@@ -29,24 +29,6 @@ export class AttendanceService {
     private readonly prisma: PrismaService,
   ) {}
 
-  private async getSchoolId(user: RequestUser): Promise<string> {
-    const membership =
-      await this.prisma.schoolMembership.findFirst({
-        where: {
-          userId: user.id,
-          ...(user.schoolId ? { schoolId: user.schoolId } : {}),
-        },
-      });
-
-    if (!membership) {
-      throw new ForbiddenException(
-        'You are not a member of any school',
-      );
-    }
-
-    return membership.schoolId;
-  }
-
   private requireSchoolId(user: RequestUser): string {
     if (!user.schoolId) {
       throw new ForbiddenException(
@@ -116,7 +98,7 @@ export class AttendanceService {
       );
     }
 
-    const schoolId = await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
     const teacher = await this.getTeacherForUser(user, schoolId);
 
     return { schoolId, teacher };
@@ -316,8 +298,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId =
-      await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
 
     const date =
       this.normalizeDate(dto.date);
@@ -445,7 +426,7 @@ export class AttendanceService {
   async bulkMark(dto: BulkAttendanceDto, user: RequestUser) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId = await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
     const date = this.normalizeDate(dto.date);
 
     const schoolClass = await this.prisma.schoolClass.findFirst({
@@ -573,7 +554,7 @@ export class AttendanceService {
   async getRoster(classId: string, date: string, user: RequestUser) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId = await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
     const day = this.normalizeDate(date);
 
     const schoolClass = await this.prisma.schoolClass.findFirst({
@@ -654,7 +635,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId = await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
     const start = this.normalizeDate(from);
     const end = this.normalizeDate(to);
 
@@ -919,8 +900,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId =
-      await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
 
     const schoolClass =
       await this.prisma.schoolClass.findFirst({
@@ -975,8 +955,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId =
-      await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
 
     const student =
       await this.prisma.student.findFirst({
@@ -1015,8 +994,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId =
-      await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
 
     const attendance =
       await this.prisma.attendance.findFirst({
@@ -1049,8 +1027,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId =
-      await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
 
     const attendance =
       await this.prisma.attendance.findFirst({
@@ -1126,8 +1103,7 @@ export class AttendanceService {
   ) {
     this.ensureCanManageAttendance(user);
 
-    const schoolId =
-      await this.getSchoolId(user);
+    const schoolId = this.requireSchoolId(user);
 
     const attendance =
       await this.prisma.attendance.findFirst({

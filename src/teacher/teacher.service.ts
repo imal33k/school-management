@@ -63,24 +63,6 @@ export class TeacherService {
     return process.env.PAUSE_TEACHER_EMAILS === 'true';
   }
 
-  private async getMembership(user: RequestUser) {
-    const membership =
-      await this.prisma.schoolMembership.findFirst({
-        where: {
-          userId: user.id,
-          ...(user.schoolId ? { schoolId: user.schoolId } : {}),
-        },
-      });
-
-    if (!membership) {
-      throw new NotFoundException(
-        'You are not a member of any school',
-      );
-    }
-
-    return membership;
-  }
-
   private requireSchoolId(user: RequestUser): string {
     if (!user.schoolId) {
       throw new NotFoundException(
@@ -96,15 +78,14 @@ export class TeacherService {
   ) {
     this.ensureAdmin(user);
 
-    const membership =
-      await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
-    await this.planLimits.ensureCanCreate(membership.schoolId, 'teachers');
+    await this.planLimits.ensureCanCreate(schoolId, 'teachers');
 
     const existingTeacher =
       await this.prisma.teacher.findFirst({
         where: {
-          schoolId: membership.schoolId,
+          schoolId,
           employeeId: dto.employeeId,
         },
       });
@@ -149,14 +130,14 @@ export class TeacherService {
       await tx.schoolMembership.create({
         data: {
           userId: teacherUser.id,
-          schoolId: membership.schoolId,
+          schoolId,
           role: UserRole.TEACHER,
         },
       });
 
       const createdTeacher = await tx.teacher.create({
         data: {
-          schoolId: membership.schoolId,
+          schoolId,
           userId: teacherUser.id,
           employeeId: dto.employeeId,
           firstName: dto.firstName,
@@ -187,7 +168,7 @@ export class TeacherService {
     }
 
     await this.auditLog.create({
-      schoolId: membership.schoolId,
+      schoolId,
       userId: user.id,
       action: 'teacher.created',
       resource: 'Teacher',
@@ -207,9 +188,9 @@ export class TeacherService {
 
   async resetPassword(user: RequestUser, id: string) {
     this.ensureAdmin(user);
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
     const teacher = await this.prisma.teacher.findFirst({
-      where: { id, schoolId: membership.schoolId },
+      where: { id, schoolId },
       include: { user: true },
     });
 
@@ -263,7 +244,7 @@ export class TeacherService {
     }
 
     await this.auditLog.create({
-      schoolId: membership.schoolId,
+      schoolId,
       userId: user.id,
       action: 'teacher.password_reset',
       resource: 'Teacher',
@@ -289,12 +270,12 @@ export class TeacherService {
     dto: AssignTeacherSubjectDto,
   ) {
     this.ensureAdmin(user);
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const teacher = await this.prisma.teacher.findFirst({
       where: {
         id: teacherId,
-        schoolId: membership.schoolId,
+        schoolId,
       },
       select: { id: true },
     });
@@ -306,7 +287,7 @@ export class TeacherService {
     const subject = await this.prisma.subject.findFirst({
       where: {
         id: dto.subjectId,
-        schoolId: membership.schoolId,
+        schoolId,
       },
       select: { id: true },
     });
@@ -402,11 +383,11 @@ export class TeacherService {
       throw new ForbiddenException('Only teachers can view their own profile');
     }
 
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
     const teacher = await this.prisma.teacher.findFirst({
       where: {
         userId: user.id,
-        schoolId: membership.schoolId,
+        schoolId,
       },
       select: { id: true },
     });
@@ -419,12 +400,12 @@ export class TeacherService {
   }
 
   async findOne(user: RequestUser, id: string) {
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const teacher = await this.prisma.teacher.findFirst({
       where: {
         id,
-        schoolId: membership.schoolId,
+        schoolId,
       },
       include: {
         user: {
@@ -467,12 +448,12 @@ export class TeacherService {
     id: string,
     dto: UpdateTeacherDto,
   ) {
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const teacher = await this.prisma.teacher.findFirst({
       where: {
         id,
-        schoolId: membership.schoolId,
+        schoolId,
       },
     });
 
@@ -503,7 +484,7 @@ export class TeacherService {
       const existingTeacher =
         await this.prisma.teacher.findFirst({
           where: {
-            schoolId: membership.schoolId,
+            schoolId,
             employeeId: dto.employeeId,
             NOT: {
               id,
@@ -577,7 +558,7 @@ export class TeacherService {
 
       await tx.auditLog.create({
         data: {
-          schoolId: membership.schoolId,
+          schoolId,
           userId: user.id,
           action: 'teacher.updated',
           resource: 'Teacher',
@@ -601,12 +582,12 @@ export class TeacherService {
   ) {
     this.ensureAdmin(user);
 
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const teacher = await this.prisma.teacher.findFirst({
       where: {
         id,
-        schoolId: membership.schoolId,
+        schoolId,
       },
     });
 
@@ -622,7 +603,7 @@ export class TeacherService {
       await tx.schoolMembership.deleteMany({
         where: {
           userId: teacher.userId,
-          schoolId: membership.schoolId,
+          schoolId,
         },
       });
 
@@ -647,7 +628,7 @@ export class TeacherService {
     });
 
     await this.auditLog.create({
-      schoolId: membership.schoolId,
+      schoolId,
       userId: user.id,
       action: 'teacher.deleted',
       resource: 'Teacher',

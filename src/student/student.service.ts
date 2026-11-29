@@ -53,24 +53,6 @@ export class StudentService {
     }
   }
 
-  private async getMembership(user: RequestUser) {
-    const membership =
-      await this.prisma.schoolMembership.findFirst({
-        where: {
-          userId: user.id,
-        ...(user.schoolId ? { schoolId: user.schoolId } : {}),
-      },
-    });
-
-    if (!membership) {
-      throw new NotFoundException(
-        'You are not a member of any school',
-      );
-    }
-
-    return membership;
-  }
-
   private requireSchoolId(user: RequestUser): string {
     if (!user.schoolId) {
       throw new NotFoundException(
@@ -107,15 +89,14 @@ export class StudentService {
   ) {
     this.ensureAdmin(user);
 
-    const membership =
-      await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
-    await this.planLimits.ensureCanCreate(membership.schoolId, 'students');
+    await this.planLimits.ensureCanCreate(schoolId, 'students');
 
     const existingStudent =
       await this.prisma.student.findFirst({
         where: {
-          schoolId: membership.schoolId,
+          schoolId,
           admissionNumber: dto.admissionNumber,
         },
       });
@@ -130,7 +111,7 @@ export class StudentService {
       const existingStudentEmail =
         await this.prisma.student.findFirst({
           where: {
-            schoolId: membership.schoolId,
+            schoolId,
             email: dto.email,
           },
         });
@@ -144,7 +125,7 @@ export class StudentService {
 
     return this.prisma.student.create({
       data: {
-        schoolId: membership.schoolId,
+        schoolId,
         admissionNumber: dto.admissionNumber,
         firstName: dto.firstName,
         middleName: dto.middleName,
@@ -280,12 +261,12 @@ export class StudentService {
 
   async findByClass(user: RequestUser, classId: string) {
     this.ensureSchoolStaff(user);
-    const membership = await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const schoolClass = await this.prisma.schoolClass.findFirst({
       where: {
         id: classId,
-        schoolId: membership.schoolId,
+        schoolId,
       },
       select: { id: true },
     });
@@ -297,7 +278,7 @@ export class StudentService {
     if (user.role === UserRole.TEACHER) {
       const teacherClassIds = await this.getTeacherClassIds(
         user,
-        membership.schoolId,
+        schoolId,
       );
       if (!teacherClassIds.includes(schoolClass.id)) {
         throw new ForbiddenException('You are not assigned to this class');
@@ -306,7 +287,7 @@ export class StudentService {
 
     return this.prisma.student.findMany({
       where: {
-        schoolId: membership.schoolId,
+        schoolId,
         enrollments: {
           some: {
             classId: schoolClass.id,
@@ -396,18 +377,17 @@ export class StudentService {
     }
 
     this.ensureSchoolStaff(user);
-    const membership =
-      await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
     const teacherClassIds =
       user.role === UserRole.TEACHER
-        ? await this.getTeacherClassIds(user, membership.schoolId)
+        ? await this.getTeacherClassIds(user, schoolId)
         : undefined;
 
     const student =
       await this.prisma.student.findFirst({
         where: {
           id,
-          schoolId: membership.schoolId,
+          schoolId,
           ...(teacherClassIds
             ? {
                 enrollments: {
@@ -499,14 +479,13 @@ export class StudentService {
   ) {
     this.ensureAdmin(user);
 
-    const membership =
-      await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const student =
       await this.prisma.student.findFirst({
         where: {
           id,
-          schoolId: membership.schoolId,
+          schoolId,
         },
       });
 
@@ -524,7 +503,7 @@ export class StudentService {
       const existingStudent =
         await this.prisma.student.findFirst({
           where: {
-            schoolId: membership.schoolId,
+            schoolId,
             admissionNumber:
               dto.admissionNumber,
             NOT: {
@@ -547,7 +526,7 @@ export class StudentService {
       const existingStudent =
         await this.prisma.student.findFirst({
           where: {
-            schoolId: membership.schoolId,
+            schoolId,
             email: dto.email,
             NOT: {
               id,
@@ -611,14 +590,13 @@ export class StudentService {
   ) {
     this.ensureAdmin(user);
 
-    const membership =
-      await this.getMembership(user);
+    const schoolId = this.requireSchoolId(user);
 
     const student =
       await this.prisma.student.findFirst({
         where: {
           id,
-          schoolId: membership.schoolId,
+          schoolId,
         },
         include: {
           _count: {

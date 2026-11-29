@@ -215,24 +215,10 @@ export class DashboardService {
   async getDashboard(
     user: RequestUser,
   ) {
-    const membership =
-      await this.prisma.schoolMembership.findFirst({
-        where: {
-          userId: user.id,
-          ...(user.schoolId ? { schoolId: user.schoolId } : {}),
-        },
-        include: {
-          school: true,
-        },
-      });
-
-    if (!membership) {
-      throw new ForbiddenException(
-        'You do not belong to a school',
-      );
+    const schoolId = user.schoolId;
+    if (!schoolId) {
+      throw new ForbiddenException('You do not belong to a school');
     }
-
-    const schoolId = membership.schoolId;
 
     if (
       user.role !== UserRole.SCHOOL_ADMIN &&
@@ -293,9 +279,9 @@ export class DashboardService {
 
       return {
         school: {
-          id: membership.school.id,
-          name: membership.school.name,
-          logoUrl: membership.school.logoUrl,
+          id: schoolId,
+          name: '',
+          logoUrl: '',
         },
         statistics: {
           students: studentCount,
@@ -303,6 +289,15 @@ export class DashboardService {
         },
         academic: { activeSession },
       };
+    }
+
+    const school = await this.prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { id: true, name: true, logoUrl: true },
+    });
+
+    if (!school) {
+      throw new ForbiddenException('School not found');
     }
 
     const [
@@ -400,9 +395,9 @@ export class DashboardService {
 
     return {
       school: {
-        id: membership.school.id,
-        name: membership.school.name,
-        logoUrl: membership.school.logoUrl,
+        id: school.id,
+        name: school.name,
+        logoUrl: school.logoUrl,
       },
 
       statistics: {
