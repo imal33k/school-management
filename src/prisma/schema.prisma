@@ -110,6 +110,17 @@ model RefreshToken {
   @@index([revokedAt])
 }
 
+model RefreshTokenRotation {
+  id             String   @id @default(uuid())
+  familyId       String   @unique
+  encryptedToken String
+  iv             String
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
 model EmailVerificationToken {
   id        String    @id @default(uuid())
   userId    String

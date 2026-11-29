@@ -13,12 +13,22 @@ describe('AuthService refresh token rotation', () => {
       create: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       update: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
+    refreshTokenRotation: {
+      create: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      delete: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+    },
   };
   const prismaMock = {
     refreshToken: {
       findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       findFirst: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       updateMany: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+    },
+    refreshTokenRotation: {
+      create: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      delete: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     $transaction: jest.fn(
       (operation: (client: typeof tx) => Promise<unknown>) => operation(tx),
@@ -52,9 +62,15 @@ describe('AuthService refresh token rotation', () => {
     jest.clearAllMocks();
     prismaMock.refreshToken.findUnique.mockResolvedValue(storedToken);
     prismaMock.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.refreshTokenRotation.create.mockResolvedValue({});
+    prismaMock.refreshTokenRotation.findUnique.mockResolvedValue(null);
+    prismaMock.refreshTokenRotation.delete.mockResolvedValue({});
     tx.refreshToken.updateMany.mockResolvedValue({ count: 1 });
     tx.refreshToken.create.mockResolvedValue({ id: 'refresh-2' });
     tx.refreshToken.update.mockResolvedValue({});
+    tx.refreshTokenRotation.create.mockResolvedValue({});
+    tx.refreshTokenRotation.findUnique.mockResolvedValue(null);
+    tx.refreshTokenRotation.delete.mockResolvedValue({});
     jwtMock.signAsync.mockResolvedValue('new-access-token');
   });
 
@@ -77,6 +93,7 @@ describe('AuthService refresh token rotation', () => {
         }),
       }),
     );
+    expect(tx.refreshTokenRotation.create).toHaveBeenCalled();
     expect(result).toEqual(
       expect.objectContaining({
         access_token: 'new-access-token',
@@ -112,6 +129,7 @@ describe('AuthService refresh token rotation', () => {
         revokedAt: now,
         replacedById: 'refresh-2',
       });
+    prismaMock.refreshTokenRotation.findUnique.mockResolvedValue(null);
 
     await expect(
       authService.refresh('concurrently-reused-token'),
@@ -122,5 +140,47 @@ describe('AuthService refresh token rotation', () => {
       where: { familyId: 'family-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
+  });
+
+  it('handles legitimate concurrent refresh idempotently', async () => {
+    tx.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+    prismaMock.refreshToken.findUnique
+      .mockResolvedValueOnce(storedToken)
+      .mockResolvedValueOnce({
+        ...storedToken,
+        revokedAt: now,
+        replacedById: 'refresh-2',
+      })
+      .mockResolvedValueOnce({
+        id: 'refresh-2',
+        userId: 'user-1',
+        familyId: 'family-1',
+        tokenHash: 'hash-2',
+        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+        revokedAt: null,
+        replacedById: null,
+        user: {
+          id: 'user-1',
+          email: 'user@example.test',
+          role: 'STUDENT',
+          status: 'ACTIVE',
+        },
+      });
+    prismaMock.refreshTokenRotation.findUnique.mockResolvedValue(null);
+
+    // Mock consumeRotationToken to return a valid raw token
+    const consumeSpy = jest.spyOn(authService as any, 'consumeRotationToken').mockResolvedValue('raw-refresh-token-2');
+
+    const result = await authService.refresh('concurrently-reused-token');
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        access_token: 'new-access-token',
+        token_type: 'bearer',
+        expires_in: 900,
+      }),
+    );
+    expect(consumeSpy).toHaveBeenCalledWith('family-1');
+    consumeSpy.mockRestore();
   });
 });

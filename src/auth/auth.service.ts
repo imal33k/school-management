@@ -16,7 +16,7 @@ import * as bcrypt from 'bcrypt';
 
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, UserRole } from '@prisma/client';
-import { createHash, randomBytes, randomUUID } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'crypto';
 import { EmailService } from '../common/email.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -45,6 +45,65 @@ export class AuthService {
 
   private hashToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
+  }
+
+  /**
+   * Encryption key for storing raw refresh tokens temporarily during rotation.
+   * Derived from JWT_SECRET to avoid additional configuration.
+   * Used only for idempotent concurrent refresh - tokens are encrypted and short-lived.
+   */
+  private getRotationEncryptionKey(): Buffer {
+    const secret = process.env.JWT_SECRET ?? 'fallback-secret-change-in-production';
+    return createHash('sha256').update(secret).digest().subarray(0, 32); // 256-bit key for AES-256
+  }
+
+  private encryptRotationToken(token: string): { encrypted: string; iv: string } {
+    const key = this.getRotationEncryptionKey();
+    const iv = randomBytes(16); // 128-bit IV for AES-GCM
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    // Store as: iv:authTag:encrypted (all base64)
+    return {
+      encrypted: Buffer.concat([encrypted, authTag]).toString('base64'),
+      iv: iv.toString('base64'),
+    };
+  }
+
+  private decryptRotationToken(encryptedData: string, iv: string): string | null {
+    try {
+      const key = this.getRotationEncryptionKey();
+      const ivBuffer = Buffer.from(iv, 'base64');
+      const data = Buffer.from(encryptedData, 'base64');
+      const authTag = data.subarray(data.length - 16);
+      const encrypted = data.subarray(0, data.length - 16);
+      const decipher = createDecipheriv('aes-256-gcm', key, ivBuffer);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Retrieve and consume the stored rotation token.
+   * Returns null if not found, expired, or decryption failed.
+   */
+  private async consumeRotationToken(familyId: string): Promise<string | null> {
+    const stored = await this.prisma.refreshTokenRotation.findUnique({
+      where: { familyId },
+    });
+    if (!stored || stored.expiresAt <= new Date()) {
+      if (stored) {
+        await this.prisma.refreshTokenRotation.delete({ where: { familyId } });
+      }
+      return null;
+    }
+    const token = this.decryptRotationToken(stored.encryptedToken, stored.iv);
+    // Delete after consumption (one-time use for idempotency)
+    await this.prisma.refreshTokenRotation.delete({ where: { familyId } });
+    return token;
   }
 
   private resolveLoginEmail(dto: LoginDto): string {
@@ -569,16 +628,55 @@ export class AuthService {
         data: { replacedById: nextRefresh.id },
       });
 
+      // Store the new raw token encrypted for idempotent concurrent requests (within transaction)
+      const { encrypted, iv } = this.encryptRotationToken(newRefreshToken);
+      const expiresAt = new Date(Date.now() + 30_000); // 30 seconds
+      await tx.refreshTokenRotation.create({
+        data: {
+          familyId: storedToken.familyId,
+          encryptedToken: encrypted,
+          iv,
+          expiresAt,
+        },
+      });
+
       return { refreshToken: newRefreshToken, sessionId: storedToken.familyId };
     });
 
     if (!rotation) {
+      // Concurrent rotation or replay - check if token was already rotated
       const latestToken = await this.prisma.refreshToken.findUnique({
         where: { id: storedToken.id },
+        include: { user: true },
       });
+
       if (latestToken?.replacedById) {
+        // Token was already rotated by another request - try to consume stored rotation token
+        const rawToken = await this.consumeRotationToken(storedToken.familyId);
+        if (rawToken) {
+          // Legitimate concurrent request - return the stored successor token (idempotent)
+          const successorToken = await this.prisma.refreshToken.findUnique({
+            where: { id: latestToken.replacedById },
+            include: { user: true },
+          });
+
+          if (successorToken && !successorToken.revokedAt && successorToken.expiresAt > now) {
+            const accessToken = await this.jwtService.signAsync(
+              this.buildAccessTokenPayload(successorToken.user!, successorToken.familyId),
+            );
+            return {
+              access_token: accessToken,
+              refresh_token: rawToken,
+              token_type: 'bearer',
+              expires_in: 15 * 60,
+            };
+          }
+        }
+
+        // Successor was also used/revoked - genuine replay attack
         await this.revokeRefreshTokenFamily(storedToken.familyId, now);
       }
+
       throw new UnauthorizedException('Refresh token is invalid or expired');
     }
 
