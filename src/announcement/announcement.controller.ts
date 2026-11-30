@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
@@ -19,6 +20,7 @@ import { Roles } from '../auth/decorator/roles.decorator';
 
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 
 @Controller('announcements')
 export class AnnouncementController {
@@ -44,8 +46,11 @@ export class AnnouncementController {
     UserRole.PARENT,
     UserRole.STUDENT,
   )
-  findAll(@CurrentUser() user: RequestUser) {
-    return this.announcementService.findAll(user);
+  findAll(
+    @CurrentUser() user: RequestUser,
+    @Query() query: PaginationQueryDto,
+  ) {
+    return this.announcementService.findAll(user, query);
   }
 
   @Get(':id')

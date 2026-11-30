@@ -30,6 +30,7 @@ export class AttendanceController {
   ) {}
 
   @Post()
+  @Roles(UserRole.SCHOOL_ADMIN, UserRole.TEACHER)
   create(
     @Body() dto: CreateAttendanceDto,
     @CurrentUser() user: RequestUser,

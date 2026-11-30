@@ -6,10 +6,11 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 
-import { TimetableService } from './timetable-entry.module';
+import { TimetableService } from './timetable-entry.service';
 
 import {
   CurrentUser,
@@ -47,6 +48,15 @@ export class TimetableController {
     @CurrentUser() user: RequestUser,
   ) {
     return this.timetableService.findAll(user);
+  }
+
+  @Get('child/:studentId')
+  @Roles(UserRole.PARENT)
+  findChildTimetable(
+    @CurrentUser() user: RequestUser,
+    @Param('studentId') studentId: string,
+  ) {
+    return this.timetableService.findChildTimetable(user, studentId);
   }
 
   @Get(':id')

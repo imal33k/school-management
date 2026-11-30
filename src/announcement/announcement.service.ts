@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { paginate } from '../common/pagination/pagination.util';
 
 import {
   AnnouncementAudience,
@@ -16,6 +17,7 @@ import type { RequestUser } from '../auth/decorator/current-user.decorator';
 
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 
 @Injectable()
 export class AnnouncementService {
@@ -56,20 +58,28 @@ export class AnnouncementService {
     });
   }
 
-  async findAll(user: RequestUser) {
+  async findAll(user: RequestUser, query: PaginationQueryDto = new PaginationQueryDto()) {
     const membership =
       await this.getMembership(user);
-    const where = await this.getAnnouncementVisibility(user, membership.schoolId);
+    const visibility = await this.getAnnouncementVisibility(user, membership.schoolId);
 
-    return this.prisma.announcement.findMany({
-      where,
-      include: {
-        class: true,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
+    return paginate(
+      query.getPage(),
+      query.getLimit(),
+      (skip, take) =>
+        this.prisma.announcement.findMany({
+          where: visibility,
+          include: {
+            class: true,
+          },
+          orderBy: {
+            createdAt: 'desc',
+          },
+          skip,
+          take,
+        }),
+      () => this.prisma.announcement.count({ where: visibility }),
+    );
   }
 
   async findOne(
@@ -321,6 +331,16 @@ export class AnnouncementService {
       );
     } else if (user.role === UserRole.ACCOUNTANT) {
       audience = AnnouncementAudience.ACCOUNTANTS;
+      const membership = await this.prisma.schoolMembership.findFirst({
+        where: {
+          userId: user.id,
+          schoolId,
+          role: UserRole.ACCOUNTANT,
+        },
+      });
+      if (!membership) {
+        throw new ForbiddenException('Accountant profile not found in this school');
+      }
     } else {
       throw new ForbiddenException(
         'You are not allowed to view announcements',
