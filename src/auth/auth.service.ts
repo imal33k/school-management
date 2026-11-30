@@ -127,10 +127,7 @@ export class AuthService {
   }
 
   private isEmailVerificationBypassed() {
-    return (
-      process.env.NODE_ENV === 'development' &&
-      process.env.SKIP_EMAIL_VERIFICATION === 'true'
-    );
+    return process.env.EMAIL_VERIFICATION_BYPASS === 'true';
   }
 
   private async sendVerificationEmail(userId: string, email: string) {

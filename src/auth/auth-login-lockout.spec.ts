@@ -30,8 +30,7 @@ describe('AuthService login lockout', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    delete process.env.SKIP_EMAIL_VERIFICATION;
-    process.env.NODE_ENV = 'test';
+    delete process.env.EMAIL_VERIFICATION_BYPASS;
     passwordHash = await bcrypt.hash('correct-password', 4);
     const activeUser = {
       id: 'user-1',
@@ -60,9 +59,8 @@ describe('AuthService login lockout', () => {
     jwtMock.signAsync.mockResolvedValue('access-token');
   });
 
-  it('allows an unverified account to sign in only when development bypass is enabled', async () => {
-    process.env.NODE_ENV = 'development';
-    process.env.SKIP_EMAIL_VERIFICATION = 'true';
+  it('allows an unverified account to sign in when EMAIL_VERIFICATION_BYPASS is true', async () => {
+    process.env.EMAIL_VERIFICATION_BYPASS = 'true';
     prismaMock.user.findUnique.mockReset().mockResolvedValue({
       id: 'user-unverified',
       email: 'tester@example.test',
@@ -85,9 +83,8 @@ describe('AuthService login lockout', () => {
     );
   });
 
-  it('does not bypass verification in production', async () => {
-    process.env.NODE_ENV = 'production';
-    process.env.SKIP_EMAIL_VERIFICATION = 'true';
+  it('does not bypass verification when EMAIL_VERIFICATION_BYPASS is false', async () => {
+    process.env.EMAIL_VERIFICATION_BYPASS = 'false';
     prismaMock.user.findUnique.mockReset().mockResolvedValue({
       id: 'user-unverified',
       email: 'tester@example.test',
