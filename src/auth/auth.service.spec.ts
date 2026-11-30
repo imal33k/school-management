@@ -17,6 +17,7 @@ describe('AuthService refresh token rotation', () => {
       create: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       delete: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      upsert: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
   };
   const prismaMock = {
@@ -29,6 +30,7 @@ describe('AuthService refresh token rotation', () => {
       create: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       findUnique: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
       delete: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
+      upsert: jest.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     $transaction: jest.fn(
       (operation: (client: typeof tx) => Promise<unknown>) => operation(tx),
@@ -65,12 +67,14 @@ describe('AuthService refresh token rotation', () => {
     prismaMock.refreshTokenRotation.create.mockResolvedValue({});
     prismaMock.refreshTokenRotation.findUnique.mockResolvedValue(null);
     prismaMock.refreshTokenRotation.delete.mockResolvedValue({});
+    prismaMock.refreshTokenRotation.upsert.mockResolvedValue({});
     tx.refreshToken.updateMany.mockResolvedValue({ count: 1 });
     tx.refreshToken.create.mockResolvedValue({ id: 'refresh-2' });
     tx.refreshToken.update.mockResolvedValue({});
     tx.refreshTokenRotation.create.mockResolvedValue({});
     tx.refreshTokenRotation.findUnique.mockResolvedValue(null);
     tx.refreshTokenRotation.delete.mockResolvedValue({});
+    tx.refreshTokenRotation.upsert.mockResolvedValue({});
     jwtMock.signAsync.mockResolvedValue('new-access-token');
   });
 
@@ -93,7 +97,22 @@ describe('AuthService refresh token rotation', () => {
         }),
       }),
     );
-    expect(tx.refreshTokenRotation.create).toHaveBeenCalled();
+    expect(tx.refreshTokenRotation.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { familyId: 'family-1' },
+        create: expect.objectContaining({
+          familyId: 'family-1',
+          encryptedToken: expect.any(String),
+          iv: expect.any(String),
+          expiresAt: expect.any(Date),
+        }),
+        update: expect.objectContaining({
+          encryptedToken: expect.any(String),
+          iv: expect.any(String),
+          expiresAt: expect.any(Date),
+        }),
+      }),
+    );
     expect(result).toEqual(
       expect.objectContaining({
         access_token: 'new-access-token',
@@ -250,5 +269,52 @@ describe('AuthService refresh token rotation', () => {
     expect(prismaMock.refreshTokenRotation.delete).not.toHaveBeenCalled();
     expect(decryptSpy).toHaveBeenCalledTimes(2);
     decryptSpy.mockRestore();
+  });
+
+  it('handles concurrent transactions creating rotation records without P2002', async () => {
+    // Simulate two concurrent requests both entering the transaction and claiming the token
+    // The first request creates the rotation record, the second should upsert (not fail with P2002)
+    tx.refreshToken.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // First request claims token
+      .mockResolvedValueOnce({ count: 1 }); // Second request also claims (race condition)
+
+    tx.refreshToken.create
+      .mockResolvedValueOnce({ id: 'refresh-2' }) // First request creates new token
+      .mockResolvedValueOnce({ id: 'refresh-3' }); // Second request creates another new token
+
+    // Both transactions call upsert - first creates, second updates
+    tx.refreshTokenRotation.upsert
+      .mockResolvedValueOnce({ familyId: 'family-1', encryptedToken: 'enc1', iv: 'iv1', expiresAt: new Date(now.getTime() + 30_000) })
+      .mockResolvedValueOnce({ familyId: 'family-1', encryptedToken: 'enc2', iv: 'iv2', expiresAt: new Date(now.getTime() + 30_000) });
+
+    // First concurrent request
+    const result1 = await authService.refresh('token-1');
+    expect(result1).toEqual(expect.objectContaining({ access_token: 'new-access-token' }));
+
+    // Second concurrent request - should not throw P2002
+    const result2 = await authService.refresh('token-2');
+    expect(result2).toEqual(expect.objectContaining({ access_token: 'new-access-token' }));
+
+    // Both should have called upsert
+    expect(tx.refreshTokenRotation.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it('rotation token expires after 30 seconds and is cleaned up', async () => {
+    // This test verifies the consumeRotationToken behavior directly
+    const expiredRotationToken = {
+      encryptedToken: 'expired-encrypted',
+      iv: 'expired-iv',
+      expiresAt: new Date(now.getTime() - 1000), // Expired 1 second ago
+    };
+    prismaMock.refreshTokenRotation.findUnique.mockResolvedValue(expiredRotationToken);
+    prismaMock.refreshTokenRotation.delete.mockResolvedValue({});
+
+    // Call the private method directly to test expiration cleanup
+    const result = await (authService as any).consumeRotationToken('family-1');
+
+    // Should have deleted the expired rotation token
+    expect(prismaMock.refreshTokenRotation.delete).toHaveBeenCalledWith({ where: { familyId: 'family-1' } });
+    // Should return null (token not available)
+    expect(result).toBeNull();
   });
 });

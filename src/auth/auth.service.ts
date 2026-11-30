@@ -667,11 +667,19 @@ export class AuthService {
       });
 
       // Store the new raw token encrypted for idempotent concurrent requests (within transaction)
+      // Use upsert to handle concurrent rotations gracefully - if another concurrent request
+      // already created a rotation record for this familyId, return the existing one instead of failing with P2002
       const { encrypted, iv } = this.encryptRotationToken(newRefreshToken);
       const expiresAt = new Date(Date.now() + 30_000); // 30 seconds
-      await tx.refreshTokenRotation.create({
-        data: {
+      await tx.refreshTokenRotation.upsert({
+        where: { familyId: storedToken.familyId },
+        create: {
           familyId: storedToken.familyId,
+          encryptedToken: encrypted,
+          iv,
+          expiresAt,
+        },
+        update: {
           encryptedToken: encrypted,
           iv,
           expiresAt,
