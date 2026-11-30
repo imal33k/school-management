@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 
@@ -24,6 +25,8 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -87,8 +90,10 @@ export class AuthService {
   }
 
   /**
-   * Retrieve and consume the stored rotation token.
+   * Retrieve the stored rotation token without deleting it.
    * Returns null if not found, expired, or decryption failed.
+   * The token is allowed to be read multiple times within its 30-second window
+   * to support legitimate concurrent refresh requests. It auto-expires after 30s.
    */
   private async consumeRotationToken(familyId: string): Promise<string | null> {
     const stored = await this.prisma.refreshTokenRotation.findUnique({
@@ -101,8 +106,8 @@ export class AuthService {
       return null;
     }
     const token = this.decryptRotationToken(stored.encryptedToken, stored.iv);
-    // Delete after consumption (one-time use for idempotency)
-    await this.prisma.refreshTokenRotation.delete({ where: { familyId } });
+    // Do NOT delete - allow multiple concurrent requests to read the same rotation token
+    // within its short 30-second validity window. The token auto-expires and is cleaned up.
     return token;
   }
 

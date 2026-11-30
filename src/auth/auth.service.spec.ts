@@ -183,4 +183,72 @@ describe('AuthService refresh token rotation', () => {
     expect(consumeSpy).toHaveBeenCalledWith('family-1');
     consumeSpy.mockRestore();
   });
+
+  it('allows multiple concurrent refresh requests to succeed using the same rotation token', async () => {
+    tx.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+    const rotatedToken = {
+      ...storedToken,
+      revokedAt: now,
+      replacedById: 'refresh-2',
+    };
+    const successorToken = {
+      id: 'refresh-2',
+      userId: 'user-1',
+      familyId: 'family-1',
+      tokenHash: 'hash-2',
+      expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+      revokedAt: null,
+      replacedById: null,
+      user: {
+        id: 'user-1',
+        email: 'user@example.test',
+        role: 'STUDENT',
+        status: 'ACTIVE',
+      },
+    };
+    prismaMock.refreshToken.findUnique
+      .mockResolvedValueOnce(storedToken)
+      .mockResolvedValueOnce(rotatedToken)
+      .mockResolvedValueOnce(successorToken)
+      .mockResolvedValueOnce(storedToken)
+      .mockResolvedValueOnce(rotatedToken)
+      .mockResolvedValueOnce(successorToken);
+    
+    // Rotation token is available (not null) - simulates it being created by the first request's transaction
+    const encryptedRotationToken = 'encrypted-token-data';
+    const iv = 'iv-data';
+    prismaMock.refreshTokenRotation.findUnique
+      .mockResolvedValueOnce({ encryptedToken: encryptedRotationToken, iv, expiresAt: new Date(now.getTime() + 30_000) })
+      .mockResolvedValueOnce({ encryptedToken: encryptedRotationToken, iv, expiresAt: new Date(now.getTime() + 30_000) });
+    
+    // Mock decryptRotationToken to return a valid token
+    const decryptSpy = jest.spyOn(authService as any, 'decryptRotationToken').mockReturnValue('raw-refresh-token-2');
+
+    // First concurrent request
+    const result1 = await authService.refresh('concurrent-token-1');
+    expect(result1).toEqual(
+      expect.objectContaining({
+        access_token: 'new-access-token',
+        token_type: 'bearer',
+        expires_in: 900,
+        refresh_token: 'raw-refresh-token-2',
+      }),
+    );
+
+    // Second concurrent request - should also succeed with the same rotation token
+    const result2 = await authService.refresh('concurrent-token-2');
+    expect(result2).toEqual(
+      expect.objectContaining({
+        access_token: 'new-access-token',
+        token_type: 'bearer',
+        expires_in: 900,
+        refresh_token: 'raw-refresh-token-2',
+      }),
+    );
+
+    // Rotation token should NOT have been deleted (allowing multiple reads)
+    expect(prismaMock.refreshTokenRotation.delete).not.toHaveBeenCalled();
+    expect(decryptSpy).toHaveBeenCalledTimes(2);
+    decryptSpy.mockRestore();
+  });
 });
