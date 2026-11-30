@@ -557,12 +557,20 @@ export class AuthService {
       );
     }
 
+    this.logger.debug('Login successful, issuing tokens', { userId: existingUser.id, email: existingUser.email });
     const { refreshToken, familyId } = await this.issueRefreshToken(
       existingUser.id,
     );
     const accessToken = await this.jwtService.signAsync(
       this.buildAccessTokenPayload(existingUser, familyId),
     );
+
+    this.logger.debug('Tokens issued', { 
+      userId: existingUser.id, 
+      familyId, 
+      accessTokenPrefix: accessToken.slice(0, 20),
+      refreshTokenPrefix: refreshToken.slice(0, 8),
+    });
 
     return {
       access_token: accessToken,
@@ -574,6 +582,7 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
+    this.logger.debug('Refresh attempt started', { hasToken: !!refreshToken, tokenLength: refreshToken?.length });
     const tokenHash = this.hashToken(refreshToken);
     const now = new Date();
 
@@ -584,21 +593,44 @@ export class AuthService {
       },
     });
 
-    if (!storedToken || !storedToken.user || storedToken.expiresAt <= now) {
+    if (!storedToken) {
+      this.logger.warn('Refresh failed: token not found in database', { tokenHashPrefix: tokenHash.slice(0, 8) });
+      throw new UnauthorizedException('Refresh token is invalid or expired');
+    }
+    this.logger.debug('Refresh token found in database', { 
+      tokenId: storedToken.id, 
+      userId: storedToken.userId, 
+      familyId: storedToken.familyId,
+      hasUser: !!storedToken.user,
+      expiresAt: storedToken.expiresAt,
+      revokedAt: storedToken.revokedAt,
+      replacedById: storedToken.replacedById,
+      now: now.toISOString(),
+    });
+
+    if (!storedToken.user) {
+      this.logger.warn('Refresh failed: token has no associated user', { tokenId: storedToken.id });
+      throw new UnauthorizedException('Refresh token is invalid or expired');
+    }
+    if (storedToken.expiresAt <= now) {
+      this.logger.warn('Refresh failed: token expired', { tokenId: storedToken.id, expiresAt: storedToken.expiresAt, now: now.toISOString() });
       throw new UnauthorizedException('Refresh token is invalid or expired');
     }
 
     if (storedToken.user.status !== 'ACTIVE') {
+      this.logger.warn('Refresh failed: user not active', { userId: storedToken.userId, status: storedToken.user.status });
       throw new UnauthorizedException('This account is not active');
     }
 
     if (storedToken.revokedAt) {
+      this.logger.warn('Refresh failed: token revoked', { tokenId: storedToken.id, revokedAt: storedToken.revokedAt, replacedById: storedToken.replacedById });
       if (storedToken.replacedById) {
         await this.revokeRefreshTokenFamily(storedToken.familyId, now);
       }
       throw new UnauthorizedException('Refresh token is invalid or expired');
     }
 
+    this.logger.debug('Refresh token validation passed, starting rotation transaction', { tokenId: storedToken.id, familyId: storedToken.familyId });
     const rotation = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.refreshToken.updateMany({
         where: {
@@ -614,6 +646,7 @@ export class AuthService {
       });
 
       if (claimed.count !== 1) {
+        this.logger.warn('Refresh failed: token already claimed (concurrent rotation)', { tokenId: storedToken.id, claimedCount: claimed.count });
         return null;
       }
 
@@ -645,11 +678,13 @@ export class AuthService {
         },
       });
 
+      this.logger.debug('Refresh rotation successful', { newTokenId: nextRefresh.id, familyId: storedToken.familyId });
       return { refreshToken: newRefreshToken, sessionId: storedToken.familyId };
     });
 
     if (!rotation) {
       // Concurrent rotation or replay - check if token was already rotated
+      this.logger.debug('Refresh: concurrent rotation detected, checking for successor', { tokenId: storedToken.id });
       const latestToken = await this.prisma.refreshToken.findUnique({
         where: { id: storedToken.id },
         include: { user: true },
@@ -657,6 +692,11 @@ export class AuthService {
 
       if (latestToken?.replacedById) {
         // Token was already rotated by another request - try to consume stored rotation token
+        this.logger.debug('Refresh: successor token found, attempting to consume rotation token', { 
+          oldTokenId: storedToken.id, 
+          successorTokenId: latestToken.replacedById,
+          familyId: storedToken.familyId 
+        });
         const rawToken = await this.consumeRotationToken(storedToken.familyId);
         if (rawToken) {
           // Legitimate concurrent request - return the stored successor token (idempotent)
@@ -666,6 +706,10 @@ export class AuthService {
           });
 
           if (successorToken && !successorToken.revokedAt && successorToken.expiresAt > now) {
+            this.logger.debug('Refresh: concurrent request succeeded with successor token', { 
+              successorTokenId: successorToken.id,
+              familyId: successorToken.familyId 
+            });
             const accessToken = await this.jwtService.signAsync(
               this.buildAccessTokenPayload(successorToken.user!, successorToken.familyId),
             );
@@ -675,16 +719,35 @@ export class AuthService {
               token_type: 'bearer',
               expires_in: 15 * 60,
             };
+          } else {
+            this.logger.warn('Refresh: successor token invalid or revoked', { 
+              successorTokenId: latestToken.replacedById,
+              hasSuccessor: !!successorToken,
+              revokedAt: successorToken?.revokedAt,
+              expiresAt: successorToken?.expiresAt,
+              now: now.toISOString()
+            });
           }
+        } else {
+          this.logger.warn('Refresh: rotation token not found or expired (concurrent request after 30s window)', { 
+            familyId: storedToken.familyId 
+          });
         }
 
         // Successor was also used/revoked - genuine replay attack
+        this.logger.warn('Refresh: replay attack detected, revoking token family', { familyId: storedToken.familyId });
         await this.revokeRefreshTokenFamily(storedToken.familyId, now);
+      } else {
+        this.logger.warn('Refresh: token not found or not rotated (race condition?)', { tokenId: storedToken.id });
       }
 
       throw new UnauthorizedException('Refresh token is invalid or expired');
     }
 
+    this.logger.debug('Refresh: rotation successful, issuing new access token', { 
+      userId: storedToken.userId, 
+      familyId: rotation.sessionId 
+    });
     const accessToken = await this.jwtService.signAsync(
       this.buildAccessTokenPayload(storedToken.user, rotation.sessionId),
     );

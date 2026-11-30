@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -20,6 +21,7 @@ import { isSubscriptionEnforcementBypassed } from '../../../subscriptions/subscr
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
+  private readonly logger = new Logger(JwtAuthGuard.name);
   constructor(
     private readonly jwtService: JwtService,
     private readonly reflector: Reflector,
@@ -41,19 +43,29 @@ export class JwtAuthGuard implements CanActivate {
     const authHeader = request.headers.authorization;
 
     if (!authHeader) {
+      this.logger.warn('Auth failed: Authorization header missing', { path: request.path, ip: request.ip });
       throw new UnauthorizedException('Authorization header is missing');
     }
 
     const [type, token] = authHeader.split(' ');
 
     if (type !== 'Bearer' || !token) {
+      this.logger.warn('Auth failed: Invalid authorization format', { path: request.path, type, hasToken: !!token });
       throw new UnauthorizedException('Invalid authorization format');
     }
 
     let payload: { sub?: string; tokenType?: string; sessionId?: string };
     try {
       payload = await this.jwtService.verifyAsync(token);
-    } catch {
+      this.logger.debug('JWT verification successful', { 
+        path: request.path, 
+        sub: payload.sub, 
+        tokenType: payload.tokenType, 
+        sessionId: payload.sessionId?.slice(0, 8) 
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      this.logger.warn('Auth failed: JWT verification error', { path: request.path, error: errMsg });
       throw new UnauthorizedException('Invalid or expired token');
     }
 
@@ -62,9 +74,20 @@ export class JwtAuthGuard implements CanActivate {
       payload.tokenType !== 'access' ||
       typeof payload.sessionId !== 'string'
     ) {
+      this.logger.warn('Auth failed: Invalid token payload', { 
+        path: request.path, 
+        sub: payload.sub, 
+        tokenType: payload.tokenType, 
+        hasSessionId: !!payload.sessionId 
+      });
       throw new UnauthorizedException('Invalid token payload');
     }
 
+    this.logger.debug('Looking up active session', { 
+      path: request.path, 
+      userId: payload.sub, 
+      familyId: payload.sessionId 
+    });
     const activeSession = await this.prisma.refreshToken.findFirst({
       where: {
         userId: payload.sub,
@@ -76,8 +99,15 @@ export class JwtAuthGuard implements CanActivate {
     });
 
     if (!activeSession) {
+      this.logger.warn('Auth failed: No active session found', { 
+        path: request.path, 
+        userId: payload.sub, 
+        familyId: payload.sessionId 
+      });
       throw new UnauthorizedException('This session is no longer active');
     }
+
+    this.logger.debug('Active session found', { sessionId: activeSession.id, path: request.path });
 
     const dbUser = await this.prisma.user.findUnique({
       where: { id: payload.sub },
