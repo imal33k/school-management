@@ -60,26 +60,24 @@ pipeline {
 
         stage('Deploy Application') {
     steps {
-        echo 'Deploying the new Docker image...'
-
         withCredentials([
-            string(
-                credentialsId: 'schoolhouse-database-url',
-                variable: 'DATABASE_URL'
-            )
+            string(credentialsId: 'schoolhouse-database-url', variable: 'DATABASE_URL'),
+            string(credentialsId: 'schoolhouse-jwt-secret', variable: 'JWT_SECRET')
         ]) {
             sh '''
-                DB_URL=$(printf '%s' "$DATABASE_URL" | sed -E 's/@(localhost|127\\.0\\.0\\.1):/@host.docker.internal:/')
+                set +x
 
-                docker rm -f ${CONTAINER_NAME} || true
+                docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
 
                 docker run -d \
-                  --name ${CONTAINER_NAME} \
+                  --name "$CONTAINER_NAME" \
                   --restart unless-stopped \
                   -p 3000:3000 \
                   -e NODE_ENV=production \
-                  -e DATABASE_URL="$DB_URL" \
-                  ${IMAGE_NAME}:${BUILD_NUMBER}
+                  -e PORT=3000 \
+                  -e DATABASE_URL="$DATABASE_URL" \
+                  -e JWT_SECRET="$JWT_SECRET" \
+                  "$IMAGE_NAME:$BUILD_NUMBER"
             '''
         }
     }
@@ -88,10 +86,8 @@ pipeline {
         stage('Verify Deployment') {
     steps {
         sh '''
-            sleep 5
-
             for i in $(seq 1 12); do
-                if node -e "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
+                if docker exec "$CONTAINER_NAME" node -e "fetch('http://localhost:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
                     echo "Application is healthy!"
                     exit 0
                 fi
@@ -101,10 +97,11 @@ pipeline {
             done
 
             echo "Deployment health check failed!"
-            docker logs ${CONTAINER_NAME}
+            docker logs "$CONTAINER_NAME"
             exit 1
         '''
     }
 }
-    }
+}
+    
 }
