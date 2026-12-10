@@ -43,6 +43,7 @@ import { ReportCardsModule } from './report-cards/report-cards.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ScheduledJobsModule } from './scheduled-jobs/scheduled-jobs.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
+import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
@@ -102,7 +103,7 @@ import { EnquiriesModule } from './enquiries/enquiries.module';
     ScheduledJobsModule,
     EnquiriesModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [
     AppService,
     {
